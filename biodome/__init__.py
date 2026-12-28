@@ -34,7 +34,7 @@ import typing
 if typing.TYPE_CHECKING:  # pragma: no cover
     from typing import Callable, TypeVar, ParamSpec
 
-    T = TypeVar('T', str, list, dict, int, float, set, bool, tuple)
+    T = TypeVar('T', str, bytes, list, dict, int, float, set, bool, tuple)
     P = ParamSpec('P')
 
 
@@ -93,6 +93,8 @@ def biodome(name, default=None, *, cast=None):
         )
 
     try:
+        if type_ is bytes:
+            return raw_value.encode('utf-8')
         if type_ in (dict, list, set, tuple):
             raw_value = ast.literal_eval(raw_value)
             return (type(raw_value) == type_ and raw_value) or default

@@ -72,6 +72,8 @@ def test_missing_default():
     ('X', 1, '1.0', 1),
 
     ('X', 'heya', 'blah', 'blah'),
+    ('X', b'fallback', '  café  ', b'caf\xc3\xa9'),
+    ('X', b'fallback', '', b''),
 
     ('X', {}, '{"a": 1}', dict(a=1)),
     ('X', {}, '{"a": "blah", "b": "bleh"}', dict(a='blah', b='bleh')),
@@ -128,6 +130,7 @@ def test_param(name, default, setting, result):
 
     ('X', str, '1.0', '1.0'),
     ('X', str, '1', '1'),
+    ('X', bytes, 'hello', b'hello'),
 
     ('X', list, '1', None),
     ('X', list, '[1]', [1]),
@@ -283,3 +286,8 @@ def test_cast_missing():
 def test_default_missing():
     x = biodome.environ.get('MISSING', default=123)
     assert x == 123
+
+
+def test_missing_bytes_default(monkeypatch):
+    monkeypatch.delenv('MISSING', raising=False)
+    assert biodome.environ.get('MISSING', b'\xff') == b'\xff'
