@@ -170,6 +170,59 @@ modified example:
     def blah():
         print(ENABLE_SETTING_XYZ())  # Now a callable!
 
+Strict mode
+-----------
+
+By default, ``biodome`` is forgiving: a missing variable returns the default,
+and a value that cannot be cast also falls back to the default (after logging
+an error). If you would rather catch these mistakes, pass ``strict=True``.
+This turns both silent fallbacks into errors:
+
+.. code:: python
+
+    import os
+    import biodome
+
+    os.environ.pop('TIMEOUT', None)
+    biodome.environ.get('TIMEOUT', 10, strict=True)
+    # raises KeyError: 'TIMEOUT'
+
+    os.environ['TIMEOUT'] = 'not-a-number'
+    biodome.environ.get('TIMEOUT', 10, strict=True)
+    # raises ValueError: invalid literal for int() with base 10: 'not-a-number'
+
+In strict mode:
+
+- A variable that is not set raises ``KeyError(name)``, even when a default
+  is provided. If a ``cast`` callable is provided, it is not called for a
+  missing variable.
+- A failed conversion re-raises the original exception from the inferred
+  type (``int``, ``ast.literal_eval``, etc.) or from your ``cast`` callable.
+  The original traceback and exception chain are preserved. A container
+  literal that parses to a different type than the default (for example a
+  dict literal with a ``list`` default) raises ``ValueError``.
+- An empty string is a *set* variable, not a missing one. ``str`` and
+  ``bytes`` accept it; converting it to ``int`` fails and therefore raises.
+- Values that convert successfully behave exactly as they do without
+  ``strict``. In particular, bool handling is unchanged: any value not in
+  the true list still becomes ``False`` rather than raising.
+
+A default can still be supplied in strict mode to select the conversion type;
+it just does not act as a fallback for missing or invalid values. The option
+is available on ``biodome.biodome()``, ``biodome.environ.get()`` and
+``biodome.environ.get_callable()``. The default is ``strict=False``, so
+existing code keeps the forgiving fallback behavior and logs the same errors
+as before.
+
+With ``get_callable`` the environment is checked each time the callable is
+invoked; creating the callable does not raise even if the variable is
+currently unset:
+
+.. code:: python
+
+    PORT = biodome.environ.get_callable('PORT', 8080, strict=True)
+    PORT()  # raises KeyError while PORT is unset
+
 How it works internally
 -----------------------
 
