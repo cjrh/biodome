@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "biodome"
-version = "2026.12.1"
+version = "2026.12.2"
 description = "Controlled environments"
 readme = "README.rst"
 requires-python = ">=3.10"
