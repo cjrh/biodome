@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 
@@ -291,3 +292,149 @@ def test_default_missing():
 def test_missing_bytes_default(monkeypatch):
     monkeypatch.delenv('MISSING', raising=False)
     assert biodome.environ.get('MISSING', b'\xff') == b'\xff'
+
+
+@pytest.mark.parametrize(
+    'get_value',
+    [
+        lambda: biodome.biodome('STRICT_MISSING', strict=True),
+        lambda: biodome.biodome('STRICT_MISSING', 123, strict=True),
+        lambda: biodome.environ.get('STRICT_MISSING', strict=True),
+        lambda: biodome.environ.get('STRICT_MISSING', 123, strict=True),
+    ],
+    ids=['function-no-default', 'function-default', 'get-no-default', 'get-default'],
+)
+def test_strict_missing_raises_keyerror(get_value, monkeypatch):
+    monkeypatch.delenv('STRICT_MISSING', raising=False)
+    with pytest.raises(KeyError) as excinfo:
+        get_value()
+    assert excinfo.value.args == ('STRICT_MISSING',)
+
+
+def test_strict_missing_does_not_call_cast(monkeypatch):
+    monkeypatch.delenv('STRICT_MISSING', raising=False)
+    calls = []
+
+    def cast(value):
+        calls.append(value)
+        return 0
+
+    with pytest.raises(KeyError):
+        biodome.environ.get('STRICT_MISSING', cast=cast, strict=True)
+    assert calls == []
+
+
+def test_strict_missing_still_rejects_default_and_cast(monkeypatch):
+    monkeypatch.delenv('STRICT_MISSING', raising=False)
+    with pytest.raises(ValueError, match='Either default or cast'):
+        biodome.environ.get('STRICT_MISSING', default=1, cast=int, strict=True)
+
+
+def test_non_strict_missing_returns_default(monkeypatch):
+    monkeypatch.delenv('STRICT_OPTIONAL', raising=False)
+    assert biodome.environ.get('STRICT_OPTIONAL') is None
+    assert biodome.environ.get('STRICT_OPTIONAL', 123) == 123
+    assert biodome.environ.get('STRICT_OPTIONAL', 123, strict=False) == 123
+
+
+def test_strict_empty_string_is_set(monkeypatch):
+    monkeypatch.setenv('STRICT_EMPTY', '')
+    assert biodome.environ.get('STRICT_EMPTY', 'fallback', strict=True) == ''
+    assert biodome.environ.get('STRICT_EMPTY', b'fallback', strict=True) == b''
+    assert biodome.environ.get(
+        'STRICT_EMPTY', cast=lambda value: f'cast:{value}', strict=True
+    ) == 'cast:'
+    # The variable exists, but an empty string is still not a valid int.
+    with pytest.raises(ValueError):
+        biodome.environ.get('STRICT_EMPTY', 10, strict=True)
+
+
+@pytest.mark.parametrize('default, setting', [
+    (10, 'not-an-int'),
+    (1.5, 'not-a-float'),
+    ([], '['),
+])
+def test_strict_inferred_conversion_failure_raises(monkeypatch, default, setting):
+    monkeypatch.setenv('STRICT_BAD', setting)
+    with pytest.raises((ValueError, SyntaxError)):
+        biodome.environ.get('STRICT_BAD', default, strict=True)
+
+
+def test_strict_custom_cast_failure_preserves_exception_chain(monkeypatch):
+    def convert(value):
+        try:
+            return int(value)
+        except ValueError as exc:
+            raise RuntimeError('custom conversion failed') from exc
+
+    monkeypatch.setenv('STRICT_BAD', 'oops')
+    with pytest.raises(RuntimeError, match='custom conversion failed') as excinfo:
+        biodome.environ.get('STRICT_BAD', cast=convert, strict=True)
+    assert isinstance(excinfo.value.__cause__, ValueError)
+
+
+def test_strict_custom_cast_success(monkeypatch):
+    monkeypatch.setenv('STRICT_VALUE', '21')
+    assert biodome.environ.get(
+        'STRICT_VALUE', cast=lambda value: int(value) * 2, strict=True
+    ) == 42
+
+
+def test_non_strict_conversion_failure_logs_and_returns_default(monkeypatch, caplog):
+    monkeypatch.setenv('STRICT_BAD', 'not-an-int')
+    with caplog.at_level(logging.ERROR, logger='biodome'):
+        assert biodome.environ.get('STRICT_BAD', 10) == 10
+        assert biodome.environ.get('STRICT_BAD', 10, strict=False) == 10
+    assert len(caplog.records) == 2
+    assert 'STRICT_BAD' in caplog.text
+    assert 'The default will be used.' in caplog.text
+
+
+@pytest.mark.parametrize('default, setting, actual_type', [
+    ((), '(1)', int),
+    (set(), '{"1": 2}', dict),
+    ([], '{"a": 1}', dict),
+    ({}, '[1, 2]', list),
+])
+def test_strict_container_type_mismatch_raises(monkeypatch, default, setting, actual_type):
+    monkeypatch.setenv('STRICT_CONTAINER', setting)
+    with pytest.raises(ValueError) as excinfo:
+        biodome.environ.get('STRICT_CONTAINER', default, strict=True)
+    message = str(excinfo.value)
+    assert 'STRICT_CONTAINER' in message
+    assert f'expected {type(default)}' in message
+    assert f'got {actual_type}' in message
+
+
+def test_strict_success_keeps_results(monkeypatch):
+    monkeypatch.setenv('STRICT_INT', '123')
+    assert biodome.environ.get('STRICT_INT', 2, strict=True) == 123
+    monkeypatch.setenv('STRICT_RAW', 'hello')
+    assert biodome.environ.get('STRICT_RAW', strict=True) == 'hello'
+    monkeypatch.setenv('STRICT_LIST', '[1, 2]')
+    assert biodome.environ.get('STRICT_LIST', [], strict=True) == [1, 2]
+    # Bool conversion never fails: unknown values still mean False.
+    monkeypatch.setenv('STRICT_BOOL', 'not-a-known-true-value')
+    assert biodome.environ.get('STRICT_BOOL', True, strict=True) is False
+
+
+def test_strict_get_callable_is_lazy(monkeypatch):
+    monkeypatch.delenv('STRICT_LATE', raising=False)
+    get_value = biodome.environ.get_callable('STRICT_LATE', 10, strict=True)
+    with pytest.raises(KeyError):
+        get_value()
+    monkeypatch.setenv('STRICT_LATE', '42')
+    assert get_value() == 42
+
+
+def test_strict_get_callable_errors_and_custom_cast(monkeypatch):
+    monkeypatch.setenv('STRICT_LATE', 'not-an-int')
+    get_value = biodome.environ.get_callable('STRICT_LATE', 10, strict=True)
+    with pytest.raises(ValueError):
+        get_value()
+    get_value = biodome.environ.get_callable(
+        'STRICT_LATE', cast=lambda value: f'value={value}', strict=True
+    )
+    assert get_value() == 'value=not-an-int'
+    # Without strict, the callable still returns its default on failure.
+    assert biodome.environ.get_callable('STRICT_LATE', 10)() == 10

@@ -46,27 +46,48 @@ logger = logging.getLogger(__name__)
 
 
 @typing.overload
-def biodome(name: str) -> str|None: ...  # pragma: no cover
+def biodome(name: str, *, strict: bool = False) -> str|None: ...  # pragma: no cover
 @typing.overload
-def biodome(name: str, default: None) -> str|None: ...  # pragma: no cover
+def biodome(name: str, default: None, *, strict: bool = False) -> str|None: ...  # pragma: no cover
 @typing.overload
-def biodome(name: str, *, cast: None) -> str|None: ...  # pragma: no cover
+def biodome(name: str, *, cast: None, strict: bool = False) -> str|None: ...  # pragma: no cover
 @typing.overload
-def biodome(name: str, default: T) -> T: ...  # pragma: no cover
+def biodome(name: str, default: T, *, strict: bool = False) -> T: ...  # pragma: no cover
 @typing.overload
-def biodome(name: str, *, cast: Callable[[str|None], T]) -> T: ...  # pragma: no cover
+def biodome(name: str, *, cast: Callable[[str|None], T], strict: bool = False) -> T: ...  # pragma: no cover
 # Finally, the full sig to work with callers that provide everything
 @typing.overload
-def biodome(name: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None) -> T|str|None: ...  # pragma: no cover
-def biodome(name, default=None, *, cast=None):
+def biodome(name: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None, strict: bool = False) -> T|str|None: ...  # pragma: no cover
+def biodome(name, default=None, *, cast=None, strict=False):
+    """Read an environment variable, converting it to the default's type.
+
+    By default, a missing variable returns ``default`` (or ``None``) and a
+    value that cannot be converted falls back to ``default`` after logging an
+    error.
+
+    :param name: Environment variable name.
+    :param default: Value returned for a missing variable, and the value
+        whose type is used for conversion. If both ``default`` and ``cast``
+        are omitted, the raw string is returned (or ``None`` when missing).
+    :param cast: Callable used instead of the default's type. If supplied,
+        ``default`` must be ``None``.
+    :param strict: If true, raise instead of falling back. A missing variable
+        raises ``KeyError(name)``. A conversion failure re-raises the original
+        exception from the type or ``cast`` callable; a container literal of
+        the wrong type raises ``ValueError``. Defaults to false.
+    """
     raw_value = os.environ.get(name)
     if default is None and cast is None:
+        if raw_value is None and strict:
+            raise KeyError(name)
         return raw_value
 
     if default is not None and cast is not None:
         raise ValueError("Either default or cast must be provided, not both.")
 
     if raw_value is None:
+        if strict:
+            raise KeyError(name)
         if default is None and cast is not None:
             return cast(raw_value)
         else:
@@ -97,9 +118,17 @@ def biodome(name, default=None, *, cast=None):
             return raw_value.encode('utf-8')
         if type_ in (dict, list, set, tuple):
             raw_value = ast.literal_eval(raw_value)
-            return (type(raw_value) == type_ and raw_value) or default
+            if type(raw_value) != type_:
+                if strict:
+                    raise ValueError(
+                        f'Env var {name}: expected {type_}, got {type(raw_value)}.'
+                    )
+                return default
+            return raw_value or default
         return type_(raw_value)
     except:
+        if strict:
+            raise
         logger.error(
             'Env var %s: cast "%s" to type %s failed. The default will be used.',
             name,
@@ -114,35 +143,41 @@ class _Environ(UserDict):
         self.data = os.environ
 
     @typing.overload
-    def get(self, key: str) -> str|None: ...  # pragma: no cover
+    def get(self, key: str, *, strict: bool = False) -> str|None: ...  # pragma: no cover
     @typing.overload
-    def get(self, key: str, default: None) -> str|None: ...  # pragma: no cover
+    def get(self, key: str, default: None, *, strict: bool = False) -> str|None: ...  # pragma: no cover
     @typing.overload
-    def get(self, key: str, *, cast: None) -> str|None: ...  # pragma: no cover
+    def get(self, key: str, *, cast: None, strict: bool = False) -> str|None: ...  # pragma: no cover
     @typing.overload
-    def get(self, key: str, default: T) -> T: ...  # pragma: no cover
+    def get(self, key: str, default: T, *, strict: bool = False) -> T: ...  # pragma: no cover
     @typing.overload
-    def get(self, key: str, *, cast: Callable[[str|None], T]) -> T: ...  # pragma: no cover
+    def get(self, key: str, *, cast: Callable[[str|None], T], strict: bool = False) -> T: ...  # pragma: no cover
     @typing.overload
-    def get(self, key: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None) -> T|str|None: ...  # pragma: no cover
-    def get(self, key, default=None, *, cast=None) -> T|str|None:
-        return biodome(key, default, cast=cast)
+    def get(self, key: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None, strict: bool = False) -> T|str|None: ...  # pragma: no cover
+    def get(self, key, default=None, *, cast=None, strict=False) -> T|str|None:
+        return biodome(key, default, cast=cast, strict=strict)
 
     @typing.overload
-    def get_callable(self, key: str) -> Callable[[], str|None]: ...  # pragma: no cover
+    def get_callable(self, key: str, *, strict: bool = False) -> Callable[[], str|None]: ...  # pragma: no cover
     @typing.overload
-    def get_callable(self, key: str, default: None) -> Callable[[], str|None]: ...  # pragma: no cover
+    def get_callable(self, key: str, default: None, *, strict: bool = False) -> Callable[[], str|None]: ...  # pragma: no cover
     @typing.overload
-    def get_callable(self, key: str, *, cast: None) -> Callable[[], str|None]: ...  # pragma: no cover
+    def get_callable(self, key: str, *, cast: None, strict: bool = False) -> Callable[[], str|None]: ...  # pragma: no cover
     @typing.overload
-    def get_callable(self, key: str, default: T) -> Callable[[], T]: ...  # pragma: no cover
+    def get_callable(self, key: str, default: T, *, strict: bool = False) -> Callable[[], T]: ...  # pragma: no cover
     @typing.overload
-    def get_callable(self, key: str, *, cast: Callable[[str|None], T]) -> Callable[[], T]: ...  # pragma: no cover
+    def get_callable(self, key: str, *, cast: Callable[[str|None], T], strict: bool = False) -> Callable[[], T]: ...  # pragma: no cover
     # Finally, the full sig to work with callers that provide everything
     @typing.overload
-    def get_callable(self, key: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None) -> Callable[[], T|str|None]: ...  # pragma: no cover
-    def get_callable(self, key, default=None, cast=None) -> Callable[[], T|str|None]:
-        return functools.partial(self.get, key, default=default, cast=cast)
+    def get_callable(self, key: str, default: T|None = None, *, cast: None|Callable[[str|None], T] = None, strict: bool = False) -> Callable[[], T|str|None]: ...  # pragma: no cover
+    def get_callable(self, key, default=None, cast=None, *, strict=False) -> Callable[[], T|str|None]:
+        """Return a zero-argument callable that reads the env var on each call.
+
+        The callable has the same default, cast and strict semantics as
+        ``get``. A missing variable is only evaluated when the callable is
+        invoked, not when it is created.
+        """
+        return functools.partial(self.get, key, default=default, cast=cast, strict=strict)
 
     def __setitem__(self, key, value):
         os.environ[key] = str(value)
