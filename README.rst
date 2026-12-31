@@ -179,6 +179,7 @@ how to cast the input value.  This works for the following types:
 - ``int``
 - ``float``
 - ``str``
+- ``bytes`` (the stripped environment value is encoded as UTF-8)
 - ``list``
 - ``dict``
 - ``set`` (**NOTE**: only supported in Python 3+ due to ``ast.literal_eval()``)
